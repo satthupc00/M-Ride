@@ -1,10 +1,10 @@
-{ "version": "1.0.18", "date": "2026-11-27",
+{ "version": "1.0.19", "date": "2026-12-02",
   "new": [
-    "Nút \"3D\": bản đồ nghiêng kiểu dẫn đường, nhà cửa dựng khối 3D khi phóng gần",
-    "Bật 3D khi đang bám xe sẽ tự xoay bản đồ theo hướng xe chạy",
-    "Có nút 3D cả khi đang ghi hành trình và khi phát lại"
+    "Ghi chuyến bay: bấm nút máy bay ở màn Hôm nay trước khi bay",
+    "Chuyến bay ghi cả độ cao, không giới hạn tốc độ, chịu được mất GPS lâu khi ngồi xa cửa sổ",
+    "Xem lại chuyến bay ở chế độ 3D: đường bay thành vòng cung trên không theo độ cao thật, kèm khối máy bay đang bay"
   ],
   "improved": [
-    "Tắt 3D là bản đồ trở lại phẳng, nhẹ như trước"
+    "Chuyến bay dùng thang màu riêng 0–900 km/h, camera tự lùi xa khi bám theo máy bay"
   ],
   "fixed": [] }

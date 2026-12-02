@@ -1,8 +1,9 @@
-{ "version": "1.0.4", "date": "2026-11-28",
-  "new": [],
-  "improved": [
-    "Chế độ 3D nghiêng sâu hơn, núi đồi nổi rõ hơn, bóng đổ sườn núi mịn hơn"
+{ "version": "1.0.5", "date": "2026-12-02",
+  "new": [
+    "Xem lại chuyến bay: thang màu tốc độ bay 0–900 km/h",
+    "Chế độ 3D cho chuyến bay: đường bay thành vòng cung trên không theo độ cao thật, kèm khối máy bay đang bay"
   ],
-  "fixed": [
-    "Sửa lỗi bật 3D nhưng không hiện địa hình núi đồi và bóng đổ"
-  ] }
+  "improved": [
+    "Camera tự lùi xa khi bám theo máy bay"
+  ],
+  "fixed": [] }

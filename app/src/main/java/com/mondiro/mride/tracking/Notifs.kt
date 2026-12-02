@@ -34,7 +34,7 @@ object Notifs {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun tracking(ctx: Context, distM: Double, start: Long, kmh: Float? = null): Notification {
+    fun tracking(ctx: Context, distM: Double, start: Long, kmh: Float? = null, flight: Boolean = false): Notification {
         val stop = PendingIntent.getService(
             ctx, 1,
             Intent(ctx, TrackingService::class.java).setAction(TrackingService.ACTION_STOP),
@@ -43,7 +43,7 @@ object Notifs {
         return NotificationCompat.Builder(ctx, CH_TRACK)
             .setSmallIcon(R.drawable.ic_stat_ride)
             .setColor(0xFFE5383B.toInt())
-            .setContentTitle("Đang ghi hành trình")
+            .setContentTitle(if (flight) "Đang ghi chuyến bay" else "Đang ghi hành trình")
             .setContentText(
                 "${Fmt.km(distM)} km" + (kmh?.let { " · ${it.toInt()} km/h" } ?: "") + " · bắt đầu ${Fmt.hm(start)}"
             )
@@ -55,10 +55,10 @@ object Notifs {
             .build()
     }
 
-    fun update(ctx: Context, distM: Double, start: Long, kmh: Float? = null) {
+    fun update(ctx: Context, distM: Double, start: Long, kmh: Float? = null, flight: Boolean = false) {
         if (!Perms.hasNotif(ctx)) return
         try {
-            NotificationManagerCompat.from(ctx).notify(TRACK_ID, tracking(ctx, distM, start, kmh))
+            NotificationManagerCompat.from(ctx).notify(TRACK_ID, tracking(ctx, distM, start, kmh, flight))
         } catch (_: SecurityException) {
         }
     }

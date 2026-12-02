@@ -28,11 +28,11 @@ object TripFinisher {
                 startTime = pts.first().time,
                 endTime = pts.last().time,
                 distanceM = dist,
-                maxSpeedKmh = Geo.maxSpeed(pts),
+                maxSpeedKmh = Geo.maxSpeed(pts, if (t.kind == "flight") 1300.0 else 200.0),
                 pointCount = pts.size,
                 active = false,
                 synced = false,
-                name = name(ctx, pts.first(), pts.last()),
+                name = name(ctx, pts.first(), pts.last()).let { if (t.kind == "flight") "Chuyến bay: $it" else it },
                 preview = Geo.preview(pts),
             )
         )

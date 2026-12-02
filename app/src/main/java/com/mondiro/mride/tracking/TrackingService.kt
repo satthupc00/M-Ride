@@ -45,9 +45,11 @@ class TrackingService : Service() {
         const val EXTRA_AUTO = "auto"
         private const val TAG = "MRideTrack"
 
-        fun start(ctx: Context, auto: Boolean) {
+        const val EXTRA_FLIGHT = "flight"
+
+        fun start(ctx: Context, auto: Boolean, flight: Boolean = false) {
             val i = Intent(ctx, TrackingService::class.java)
-                .setAction(ACTION_START).putExtra(EXTRA_AUTO, auto)
+                .setAction(ACTION_START).putExtra(EXTRA_AUTO, auto).putExtra(EXTRA_FLIGHT, flight)
             try {
                 ContextCompat.startForegroundService(ctx, i)
             } catch (e: Exception) {
@@ -71,6 +73,7 @@ class TrackingService : Service() {
 
     private var started = false
     private var trip: Trip? = null
+    private var flight = false
     private var last: TrackPoint? = null
     private var anchorLat = 0.0
     private var anchorLon = 0.0
@@ -110,7 +113,8 @@ class TrackingService : Service() {
         if (!started) {
             started = true
             val auto = intent?.getBooleanExtra(EXTRA_AUTO, true) ?: true
-            scope.launch { begin(auto) }
+            val flight = intent?.getBooleanExtra(EXTRA_FLIGHT, false) ?: false
+            scope.launch { begin(auto, flight) }
         }
         return START_STICKY
     }
@@ -129,23 +133,28 @@ class TrackingService : Service() {
         }
     }
 
-    private suspend fun begin(auto: Boolean) {
+    private suspend fun begin(auto: Boolean, flightReq: Boolean) {
         mutex.withLock {
             val now = System.currentTimeMillis()
             val existing = dao.activeTrip()
-            val t = existing ?: Trip(uuid = UUID.randomUUID().toString(), startTime = now, endTime = now)
-                .let { it.copy(id = dao.insertTrip(it)) }
+            val t = existing ?: Trip(
+                uuid = UUID.randomUUID().toString(), startTime = now, endTime = now,
+                kind = if (flightReq) "flight" else "ride",
+            ).let { it.copy(id = dao.insertTrip(it)) }
             trip = t
+            flight = t.kind == "flight"
             last = existing?.let { dao.points(it.id).lastOrNull() }
             lastMove = now
             anchorSet = false
-            Tracker.state.value = Tracker.State(true, t.id, t.startTime, t.distanceM, 0f, auto = auto)
+            Tracker.state.value = Tracker.State(true, t.id, t.startTime, t.distanceM, 0f, auto = auto, flight = flight)
+            if (flight) Notifs.update(this@TrackingService, t.distanceM, t.startTime, null, flight = true)
         }
         withContext(Dispatchers.Main) { requestUpdates() }
         watchdog = scope.launch {
             while (isActive) {
                 delay(15_000)
-                val limit = Prefs.stopMinutes.value * 60_000L
+                // chuyến bay: GPS hay mất khi ngồi xa cửa sổ → chỉ tự kết thúc sau 40 phút không di chuyển
+                val limit = if (flight) 40 * 60_000L else Prefs.stopMinutes.value * 60_000L
                 if (System.currentTimeMillis() - lastMove > limit) {
                     finish(manual = false)
                     break
@@ -172,12 +181,13 @@ class TrackingService : Service() {
 
     private suspend fun onLocation(l: Location) = mutex.withLock {
         val t = trip ?: return@withLock
-        if (l.hasAccuracy() && l.accuracy > 35f) return@withLock
+        if (l.hasAccuracy() && l.accuracy > (if (flight) 100f else 35f)) return@withLock
         val prev = last
         val d = if (prev != null) Geo.dist(prev.lat, prev.lon, l.latitude, l.longitude) else 0.0
         val dt = if (prev != null) (l.time - prev.time) / 1000.0 else 0.0
         if (prev != null && dt <= 0) return@withLock
-        if (prev != null && d / dt > 70) return@withLock // nhảy điểm bất thường (> 250 km/h)
+        // nhảy điểm bất thường: đi xe > 250 km/h, máy bay > 1260 km/h
+        if (prev != null && d / dt > (if (flight) 350 else 70)) return@withLock
         val kmh = when {
             l.hasSpeed() -> l.speed * 3.6f
             dt > 0 -> (d / dt * 3.6).toFloat()
@@ -200,13 +210,14 @@ class TrackingService : Service() {
         val p = TrackPoint(
             tripId = t.id, time = l.time, lat = l.latitude, lon = l.longitude,
             speedKmh = kmh, accuracy = if (l.hasAccuracy()) l.accuracy else 0f,
+            alt = if (l.hasAltitude()) l.altitude.toFloat() else (prev?.alt ?: 0f),
         )
         dao.insertPoint(p)
         last = p
         val nt = t.copy(
             endTime = l.time,
             distanceM = t.distanceM + d,
-            maxSpeedKmh = if (kmh < 200) max(t.maxSpeedKmh, kmh.toDouble()) else t.maxSpeedKmh,
+            maxSpeedKmh = if (kmh < (if (flight) 1300 else 200)) max(t.maxSpeedKmh, kmh.toDouble()) else t.maxSpeedKmh,
             pointCount = t.pointCount + 1,
         )
         dao.updateTrip(nt)
@@ -215,7 +226,7 @@ class TrackingService : Service() {
         val now = System.currentTimeMillis()
         if (now - lastNotif > 10_000) {
             lastNotif = now
-            Notifs.update(this@TrackingService, nt.distanceM, nt.startTime, kmh)
+            Notifs.update(this@TrackingService, nt.distanceM, nt.startTime, kmh, flight)
         }
     }
 

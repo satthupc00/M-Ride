@@ -197,7 +197,7 @@ fun GhostButton(text: String, @DrawableRes icon: Int?, modifier: Modifier = Modi
         horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.size(if (height >= 40) 16.dp else 14.dp), tint = iconTint)
-        Text(text, color = C.text, fontWeight = FontWeight.SemiBold, fontSize = if (height >= 40) 13.5.sp else 12.5.sp, maxLines = 1)
+        if (text.isNotEmpty()) Text(text, color = C.text, fontWeight = FontWeight.SemiBold, fontSize = if (height >= 40) 13.5.sp else 12.5.sp, maxLines = 1)
     }
 }
 

@@ -125,6 +125,8 @@ object Sync {
             "poly" to Geo.encode(pts.map { it.lat to it.lon }),
             "ts" to pts.joinToString(",") { ((it.time - start) / 1000).toString() },
             "sp" to pts.joinToString(",") { it.speedKmh.roundToInt().toString() },
+            "kind" to (if (trips.any { it.kind == "flight" }) "flight" else "ride"),
+            "alt" to pts.joinToString(",") { it.alt.roundToInt().toString() },
             "createdAt" to Timestamp(java.util.Date(now)),
             "expiresAt" to Timestamp(java.util.Date(now + 24 * 3600_000L)),
         )
@@ -216,6 +218,8 @@ object Sync {
         "poly" to Geo.encode(pts.map { it.lat to it.lon }),
         "ts" to pts.joinToString(",") { ((it.time - t.startTime) / 1000).toString() },
         "sp" to pts.joinToString(",") { it.speedKmh.roundToInt().toString() },
+        "kind" to t.kind,
+        "alt" to pts.joinToString(",") { it.alt.roundToInt().toString() },
         "v" to 1,
     )
 
@@ -224,10 +228,11 @@ object Sync {
         val ll = Geo.decode(d.getString("poly") ?: "")
         val ts = (d.getString("ts") ?: "").split(",").mapNotNull { it.toLongOrNull() }
         val sp = (d.getString("sp") ?: "").split(",").mapNotNull { it.toFloatOrNull() }
+        val al = (d.getString("alt") ?: "").split(",").mapNotNull { it.toFloatOrNull() }
         val pts = ll.mapIndexed { i, (la, lo) ->
             TrackPoint(
                 tripId = 0, time = start + (ts.getOrNull(i) ?: i.toLong()) * 1000,
-                lat = la, lon = lo, speedKmh = sp.getOrNull(i) ?: 0f, accuracy = 0f,
+                lat = la, lon = lo, speedKmh = sp.getOrNull(i) ?: 0f, accuracy = 0f, alt = al.getOrNull(i) ?: 0f,
             )
         }
         val trip = Trip(
@@ -241,6 +246,7 @@ object Sync {
             synced = true,
             name = d.getString("name") ?: "",
             preview = Geo.preview(pts),
+            kind = d.getString("kind") ?: "ride",
         )
         trip to pts
     } catch (e: Exception) {

@@ -1,6 +1,7 @@
 package com.mondiro.mride.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -13,6 +14,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "trips", indices = [Index(value = ["uuid"], unique = true)])
@@ -28,6 +31,8 @@ data class Trip(
     val synced: Boolean = false,
     val name: String = "",
     val preview: String = "",
+    /** "ride" = đi xe, "flight" = chuyến bay */
+    @ColumnInfo(defaultValue = "ride") val kind: String = "ride",
 )
 
 @Entity(
@@ -48,6 +53,8 @@ data class TrackPoint(
     val lon: Double,
     val speedKmh: Float,
     val accuracy: Float,
+    /** độ cao (m) — dùng để dựng đường bay 3D */
+    @ColumnInfo(defaultValue = "0") val alt: Float = 0f,
 )
 
 @Dao
@@ -110,7 +117,15 @@ interface RideDao {
     }
 }
 
-@Database(entities = [Trip::class, TrackPoint::class], version = 1, exportSchema = false)
+/** v1 → v2: thêm loại chuyến (đi xe / bay) và độ cao từng điểm; dữ liệu cũ giữ nguyên. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE trips ADD COLUMN kind TEXT NOT NULL DEFAULT 'ride'")
+        db.execSQL("ALTER TABLE points ADD COLUMN alt REAL NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [Trip::class, TrackPoint::class], version = 2, exportSchema = false)
 abstract class RideDb : RoomDatabase() {
     abstract fun dao(): RideDao
 
@@ -118,6 +133,7 @@ abstract class RideDb : RoomDatabase() {
         @Volatile private var inst: RideDb? = null
         fun get(ctx: Context): RideDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, RideDb::class.java, "mride.db")
+                .addMigrations(MIGRATION_1_2)
                 .build().also { inst = it }
         }
     }

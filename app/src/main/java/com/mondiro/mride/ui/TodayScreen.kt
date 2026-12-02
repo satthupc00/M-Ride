@@ -83,6 +83,17 @@ fun toggleRecording(ctx: Context) {
     }
 }
 
+fun startFlight(ctx: Context) {
+    when {
+        !Perms.hasFine(ctx) -> Toast.makeText(ctx, "Cần cho phép vị trí trước", Toast.LENGTH_SHORT).show()
+        !Perms.locationOn(ctx) -> Toast.makeText(ctx, "Hãy bật vị trí (GPS) trước", Toast.LENGTH_SHORT).show()
+        else -> {
+            TrackingService.start(ctx, auto = false, flight = true)
+            Toast.makeText(ctx, "Đang ghi chuyến bay · ngồi gần cửa sổ để GPS bắt tốt hơn", Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
 @Composable
 fun StatsGrid(s: DayStats, twoCols: Boolean, bg: androidx.compose.ui.graphics.Color) {
     val cells = listOf(
@@ -120,7 +131,13 @@ fun TodayScreen(wide: Boolean, trips: List<Trip>, onReplay: (ReplaySel) -> Unit)
     val stats = DayStats.of(today)
     val groups = remember(points) { points.groupBy { it.tripId }.values.toList() }
     val tracks = remember(groups) { groups.map { l -> l.map { GeoPoint(it.lat, it.lon) } } }
-    val speeds = remember(groups) { groups.map { l -> smoothSpeeds(l.map { it.speedKmh }) } }
+    val flightIds = today.filter { it.kind == "flight" }.map { it.id }.toSet()
+    val speeds = remember(groups, flightIds) {
+        groups.map { l ->
+            val sp = smoothSpeeds(l.map { it.speedKmh })
+            if (l.firstOrNull()?.tripId in flightIds) sp.map { it * FLIGHT_SCALE } else sp
+        }
+    }
     val live = if (rec.recording) points.lastOrNull { it.tripId == rec.tripId }?.let { GeoPoint(it.lat, it.lon) } else null
     val tick = rememberResumeTick()
     val fallback by produceState<GeoPoint?>(null, tick) { value = lastKnown(ctx) ?: value }
@@ -161,12 +178,12 @@ fun TodayScreen(wide: Boolean, trips: List<Trip>, onReplay: (ReplaySel) -> Unit)
             }
         }
         Column(Modifier.fillMaxWidth()) {
-            TopBar { if (rec.recording) RecPill(rec.startTime, now) }
+            TopBar { if (rec.recording) RecPill(rec.startTime, now, rec.flight) }
             PermissionCard(
                 Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     .then(if (wide) Modifier.widthIn(max = 460.dp) else Modifier)
             )
-            if (tracks.isNotEmpty()) SpeedLegend(Modifier.padding(start = 10.dp, top = 2.dp))
+            if (tracks.isNotEmpty()) SpeedLegend(Modifier.padding(start = 10.dp, top = 2.dp), flight = rec.recording && rec.flight)
         }
         // Màn trong Z Fold: bảng gọn ở góc dưới trái, bản đồ chiếm toàn màn hình
         Column(
@@ -194,6 +211,10 @@ fun TodayScreen(wide: Boolean, trips: List<Trip>, onReplay: (ReplaySel) -> Unit)
                             if (rec.recording) R.drawable.ic_stop else R.drawable.ic_record,
                             iconTint = C.red,
                         ) { toggleRecording(ctx) }
+                        // Ghi chuyến bay: bấm trước khi bay (bỏ giới hạn tốc độ, ghi độ cao)
+                        if (!rec.recording) {
+                            GhostButton("", R.drawable.ic_plane, iconTint = C.text) { startFlight(ctx) }
+                        }
                     }
                 }
             }

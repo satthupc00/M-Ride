@@ -11,6 +11,7 @@ object Tracker {
         val speedKmh: Float = 0f,
         val speedAt: Long = 0,
         val auto: Boolean = false,
+        val flight: Boolean = false,
     )
 
     val state = MutableStateFlow(State())

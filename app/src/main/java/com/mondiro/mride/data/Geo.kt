@@ -83,9 +83,9 @@ object Geo {
     }
 
     /** Tốc độ tối đa bỏ qua vài điểm nhiễu GPS (lấy phân vị 98%). */
-    fun maxSpeed(pts: List<TrackPoint>): Double {
+    fun maxSpeed(pts: List<TrackPoint>, cap: Double = 200.0): Double {
         if (pts.isEmpty()) return 0.0
-        val s = pts.map { it.speedKmh.toDouble() }.filter { it < 200 }.sorted()
+        val s = pts.map { it.speedKmh.toDouble() }.filter { it < cap }.sorted()
         if (s.isEmpty()) return 0.0
         return s[((s.size - 1) * 0.98).toInt()]
     }

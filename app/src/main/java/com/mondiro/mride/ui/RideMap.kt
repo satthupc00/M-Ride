@@ -89,6 +89,62 @@ private fun speedColorExpr(): Expression = Expression.interpolate(
     *SPEED_STOPS.map { (v, c) -> Expression.stop(v, Expression.color(android.graphics.Color.parseColor(c))) }.toTypedArray(),
 )
 
+/** Máy bay dùng thang 0–900 km/h: nhân hệ số này để dùng chung bảng màu 0–60 của đi xe. */
+const val FLIGHT_SCALE = 60f / 900f
+
+/**
+ * Đường bay 3D: mỗi đoạn là một dải hẹp (~250 m) treo ở đúng độ cao thật → nhìn nghiêng thành vòng cung
+ * (cất cánh → bay bằng → hạ cánh). Kèm "màn chiếu" mờ từ mặt đất lên tới dải bay.
+ */
+private fun flightRibbon(pts: List<GeoPoint>, alts: List<Float>, colorS: List<Float>): FeatureCollection {
+    val feats = ArrayList<Feature>()
+    if (pts.size < 2) return FeatureCollection.fromFeatures(feats)
+    val step = maxOf(1, pts.size / 1200)
+    val idx = (pts.indices step step).toMutableList().also { if (it.last() != pts.size - 1) it.add(pts.size - 1) }
+    val hw = 450.0   // dải rộng ~900 m
+    val k = 4f       // phóng đại độ cao ×4 để thấy rõ vòng cung
+    for (k in 0 until idx.size - 1) {
+        val i = idx[k]; val j = idx[k + 1]
+        val a = pts[i]; val b = pts[j]
+        val cos = Math.cos(Math.toRadians(a.latitude))
+        val dy = (b.latitude - a.latitude) * 111320.0
+        val dx = (b.longitude - a.longitude) * 111320.0 * cos
+        val len = Math.hypot(dx, dy)
+        if (len < 1.0) continue
+        val oLat = (dx / len) * hw / 111320.0
+        val oLon = (-dy / len) * hw / (111320.0 * cos)
+        val ring = listOf(
+            Point.fromLngLat(a.longitude + oLon, a.latitude + oLat), Point.fromLngLat(b.longitude + oLon, b.latitude + oLat),
+            Point.fromLngLat(b.longitude - oLon, b.latitude - oLat), Point.fromLngLat(a.longitude - oLon, a.latitude - oLat),
+            Point.fromLngLat(a.longitude + oLon, a.latitude + oLat),
+        )
+        val top = maxOf(alts.getOrElse(i) { 0f }, alts.getOrElse(j) { 0f }).coerceAtLeast(0f) * k + 150f
+        feats.add(Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(listOf(ring))).also {
+            it.addNumberProperty("h", top)
+            it.addNumberProperty("b", (top - 420f).coerceAtLeast(0f))
+            it.addNumberProperty("s", colorS.getOrElse(i) { 0f })
+        })
+    }
+    return FeatureCollection.fromFeatures(feats)
+}
+
+/** Khối máy bay đỏ lơ lửng ở độ cao (đã phóng đại ×4) tại vị trí hiện tại. */
+private fun planeBox(p: GeoPoint, alt: Float): FeatureCollection {
+    val hw = 700.0
+    val cos = Math.cos(Math.toRadians(p.latitude))
+    val dLat = hw / 111320.0
+    val dLon = hw / (111320.0 * cos)
+    val top = alt.coerceAtLeast(0f) * 4f + 450f
+    val ring = listOf(
+        Point.fromLngLat(p.longitude - dLon, p.latitude - dLat), Point.fromLngLat(p.longitude + dLon, p.latitude - dLat),
+        Point.fromLngLat(p.longitude + dLon, p.latitude + dLat), Point.fromLngLat(p.longitude - dLon, p.latitude + dLat),
+        Point.fromLngLat(p.longitude - dLon, p.latitude - dLat),
+    )
+    return FeatureCollection.fromFeatures(listOf(Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(listOf(ring))).also {
+        it.addNumberProperty("h", top); it.addNumberProperty("b", (top - 900f).coerceAtLeast(0f))
+    }))
+}
+
 /** Làm mượt tốc độ GPS (trung bình trượt) để màu đổi từ từ, không lốm đốm. */
 fun smoothSpeeds(v: List<Float>, w: Int = 3): List<Float> = v.indices.map { i ->
     var sum = 0f
@@ -137,7 +193,8 @@ private fun pointFc(p: GeoPoint?, label: String? = null): FeatureCollection =
 private fun addRideLayers(s: Style) {
     // tolerance 0: không lược bớt điểm của đường đi khi zoom xa
     val keep = GeoJsonOptions().withTolerance(0f)
-    for (id in listOf("tracks", "progress")) s.addSource(GeoJsonSource(id, emptyFc(), keep))
+    for (id in listOf("tracks", "progress", "flight3d")) s.addSource(GeoJsonSource(id, emptyFc(), keep))
+    s.addSource(GeoJsonSource("plane3d", emptyFc()))
     for (id in listOf("start", "dot")) s.addSource(GeoJsonSource(id, emptyFc()))
     s.addLayer(
         LineLayer("tracks-glow", "tracks").withProperties(
@@ -155,6 +212,24 @@ private fun addRideLayers(s: Style) {
         LineLayer("progress-line", "progress").withProperties(
             PropertyFactory.lineColor(RED), PropertyFactory.lineWidth(4.5f),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
+    )
+    s.addLayer(
+        org.maplibre.android.style.layers.FillExtrusionLayer("flight-curtain", "flight3d").withProperties(
+            PropertyFactory.fillExtrusionColor("#FFFFFF"), PropertyFactory.fillExtrusionOpacity(0.22f),
+            PropertyFactory.fillExtrusionBase(0f), PropertyFactory.fillExtrusionHeight(Expression.get("h")),
+        )
+    )
+    s.addLayer(
+        org.maplibre.android.style.layers.FillExtrusionLayer("flight-ribbon", "flight3d").withProperties(
+            PropertyFactory.fillExtrusionColor(speedColorExpr()), PropertyFactory.fillExtrusionOpacity(0.95f),
+            PropertyFactory.fillExtrusionBase(Expression.get("b")), PropertyFactory.fillExtrusionHeight(Expression.get("h")),
+        )
+    )
+    s.addLayer(
+        org.maplibre.android.style.layers.FillExtrusionLayer("plane", "plane3d").withProperties(
+            PropertyFactory.fillExtrusionColor("#E5383B"), PropertyFactory.fillExtrusionOpacity(1f),
+            PropertyFactory.fillExtrusionBase(Expression.get("b")), PropertyFactory.fillExtrusionHeight(Expression.get("h")),
         )
     )
     s.addLayer(
@@ -287,6 +362,9 @@ fun RideMap(
     progressGrey: Boolean = false,
     followSmooth: Boolean = false,
     mode3d: Boolean = false,
+    altitudes: List<Float>? = null,
+    followZoom: Double = 16.5,
+    planeAlt: Float? = null,
 ) {
     val ctx = LocalContext.current
     val gestureCb by rememberUpdatedState(onUserGesture)
@@ -438,6 +516,9 @@ fun RideMap(
             else emptyFc()
         )
         s.getSourceAs<GeoJsonSource>("dot")?.setGeoJson(pointFc(dot, dotLabel))
+        s.getSourceAs<GeoJsonSource>("plane3d")?.setGeoJson(
+            if (mode3d && planeAlt != null && dot != null) planeBox(dot, planeAlt) else emptyFc()
+        )
         // Bám theo xe: camera chạy theo chấm đỏ mỗi khung hình
         val m = map
         if (follow && m != null && dot != null && System.currentTimeMillis() > followAnimUntil) {
@@ -467,6 +548,15 @@ fun RideMap(
         if (northTick > 0 && !follow) m.animateCamera(CameraUpdateFactory.bearingTo(0.0), 400)
     }
 
+    // Đường bay 3D (chỉ khi bật 3D và có độ cao)
+    LaunchedEffect(style, tracks, speeds, altitudes, mode3d) {
+        val s = style ?: return@LaunchedEffect
+        val pts = tracks.firstOrNull()
+        val fcx = if (mode3d && altitudes != null && pts != null && pts.size >= 2)
+            flightRibbon(pts, altitudes, speeds?.firstOrNull() ?: emptyList()) else emptyFc()
+        s.getSourceAs<GeoJsonSource>("flight3d")?.setGeoJson(fcx)
+    }
+
     // Chế độ 3D: nghiêng bản đồ kiểu dẫn đường + nhà khối 3D; tắt thì về phẳng cho nhẹ
     LaunchedEffect(map, style, mode3d) {
         val m = map ?: return@LaunchedEffect
@@ -477,7 +567,7 @@ fun RideMap(
         val cur = m.cameraPosition
         if ((cur.tilt > 1.0) == mode3d) return@LaunchedEffect   // đã đúng trạng thái, không làm gián đoạn camera
         val target = CameraPosition.Builder(cur).tilt(if (mode3d) 58.0 else 0.0)
-            .zoom(if (mode3d && follow) maxOf(cur.zoom, 16.8) else cur.zoom).build()
+            .zoom(if (mode3d && follow) maxOf(cur.zoom, followZoom + 0.3) else cur.zoom).build()
         m.animateCamera(CameraUpdateFactory.newCameraPosition(target), 700)
     }
 
@@ -493,7 +583,7 @@ fun RideMap(
             // zoom bằng 2 ngón sẽ phóng to quanh xe
             m.uiSettings.focalPoint = PointF(mapView.width / 2f, (top + (h - top - bottom) / 2).toFloat())
             followAnimUntil = System.currentTimeMillis() + 800
-            val z = m.cameraPosition.zoom.let { if (it < 14) 16.5 else it }
+            val z = m.cameraPosition.zoom.let { if (it < followZoom - 2.5 || it > followZoom + 4) followZoom else it }
             m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(d.latitude, d.longitude), z), 750)
         } else {
             // tắt bám xe: giữ nguyên khung nhìn hiện tại, không lùi ra cả tuyến
@@ -545,7 +635,7 @@ fun RideMap(
 
 /** Thanh chú thích màu theo tốc độ. */
 @Composable
-fun SpeedLegend(modifier: Modifier = Modifier) {
+fun SpeedLegend(modifier: Modifier = Modifier, flight: Boolean = false) {
     val maxV = SPEED_STOPS.last().first
     val stops = SPEED_STOPS.map { (v, c) -> v / maxV to androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(c)) }
     androidx.compose.foundation.layout.Column(
@@ -554,7 +644,7 @@ fun SpeedLegend(modifier: Modifier = Modifier) {
             .padding(horizontal = 10.dp, vertical = 7.dp)
             .width(196.dp),
     ) {
-        Text("Tốc độ (km/h)", fontSize = 10.sp, color = C.muted)
+        Text(if (flight) "Tốc độ bay (km/h)" else "Tốc độ (km/h)", fontSize = 10.sp, color = C.muted)
         Box(
             Modifier.padding(top = 4.dp).fillMaxWidth().height(7.dp)
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
@@ -563,7 +653,7 @@ fun SpeedLegend(modifier: Modifier = Modifier) {
         Box(Modifier.fillMaxWidth().padding(top = 3.dp)) {
             SPEED_STOPS.forEach { (v, _) ->
                 Text(
-                    if (v == maxV) "${v.toInt()}+" else "${v.toInt()}",
+                    (if (flight) (v * 15).toInt() else v.toInt()).let { if (v == maxV) "$it+" else "$it" },
                     fontSize = 10.sp, color = C.text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     modifier = Modifier.align(androidx.compose.ui.BiasAlignment(v / maxV * 2f - 1f, 0f)),
                 )

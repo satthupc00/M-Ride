@@ -51,8 +51,10 @@ function parseTrip(id, d) {
   const coords = decode(d.poly || '');
   const ts = (d.ts || '').split(',').map(Number);
   const sp = (d.sp || '').split(',').map(Number);
+  const al = (d.alt || '').split(',').map(Number);
   return { id, name: d.name || 'Chuyến đi', start: d.start || 0, end: d.end || d.start || 0, dist: d.dist || 0, max: d.max || 0,
-    coords, times: coords.map((_, i) => (d.start || 0) + (ts[i] ?? i) * 1000), speeds: coords.map((_, i) => sp[i] || 0) };
+    coords, times: coords.map((_, i) => (d.start || 0) + (ts[i] ?? i) * 1000), speeds: coords.map((_, i) => sp[i] || 0),
+    kind: d.kind || 'ride', alts: coords.map((_, i) => al[i] || 0) };
 }
 
 /* ---------- trạng thái chung ---------- */
@@ -69,7 +71,7 @@ function demoTrips() {
     const start = new Date(); start.setDate(start.getDate() - dayOff); start.setHours(h, m, 0, 0);
     const times = coords.map((_, i) => start.getTime() + i * 9000);
     const speeds = coords.map((_, i) => Math.max(2, 26 + 18 * Math.sin(i / 11) + 8 * Math.sin(i / 3)));
-    return { id, name, start: times[0], end: times.at(-1), dist: km * 1000, max: Math.max(...speeds), coords, times, speeds };
+    return { id, name, start: times[0], end: times.at(-1), dist: km * 1000, max: Math.max(...speeds), coords, times, speeds, kind: 'ride', alts: coords.map(() => 0) };
   };
   return [mk('a', 'Quận 3 → Quận 1', 0, 7, 42, false, 8.4), mk('b', 'Quận 1 → Quận 3', 0, 17, 36, true, 8.1),
     mk('c', 'Quận 3 → Quận 1', 1, 7, 50, false, 8.6), mk('d', 'Quanh Quận 1', 1, 12, 5, true, 2.0), mk('e', 'Quận 1 → Quận 3', 1, 18, 2, true, 12.7)];
@@ -113,6 +115,32 @@ function renderList() {
 
 /* ---------- phát lại ---------- */
 // gộp các điểm liền nhau có tốc độ gần nhau (bước 3 km/h) thành một nét — nét dài không bị mất khi zoom xa
+// Đường bay 3D: dải hẹp (~250 m) treo ở đúng độ cao thật → nhìn nghiêng thành vòng cung; kèm "màn chiếu" mờ xuống đất
+function flightRibbon(coords, alts, cs) {
+  const f = [], n = coords.length; if (n < 2) return {type: 'FeatureCollection', features: f};
+  const step = Math.max(1, Math.floor(n / 1500)), idx = []; for (let i = 0; i < n; i += step) idx.push(i); if (idx[idx.length - 1] !== n - 1) idx.push(n - 1);
+  const hw = 450, K = 4;   // dải rộng ~900 m, độ cao phóng đại ×4 để thấy rõ vòng cung
+  for (let k = 0; k < idx.length - 1; k++) {
+    const i = idx[k], j = idx[k + 1], a = coords[i], b = coords[j], cos = Math.cos(a[1] * Math.PI / 180);
+    const dy = (b[1] - a[1]) * 111320, dx = (b[0] - a[0]) * 111320 * cos, len = Math.hypot(dx, dy); if (len < 1) continue;
+    const oLat = dx / len * hw / 111320, oLon = -dy / len * hw / (111320 * cos);
+    const top = Math.max(alts[i] || 0, alts[j] || 0, 0) * K + 150;
+    f.push({type: 'Feature', properties: {h: top, b: Math.max(0, top - 420), s: cs[i] || 0}, geometry: {type: 'Polygon', coordinates: [[
+      [a[0] + oLon, a[1] + oLat], [b[0] + oLon, b[1] + oLat], [b[0] - oLon, b[1] - oLat], [a[0] - oLon, a[1] - oLat], [a[0] + oLon, a[1] + oLat]]]}});
+  }
+  return {type: 'FeatureCollection', features: f};
+}
+// khối máy bay đỏ lơ lửng ở đúng độ cao (đã phóng đại) tại vị trí hiện tại
+function planeBox(p, alt) {
+  const hw = 700, cos = Math.cos(p[1] * Math.PI / 180), dLat = hw / 111320, dLon = hw / (111320 * cos), top = Math.max(0, alt) * 4 + 450;
+  return {type: 'FeatureCollection', features: [{type: 'Feature', properties: {h: top, b: Math.max(0, top - 900)}, geometry: {type: 'Polygon', coordinates: [[
+    [p[0] - dLon, p[1] - dLat], [p[0] + dLon, p[1] - dLat], [p[0] + dLon, p[1] + dLat], [p[0] - dLon, p[1] + dLat], [p[0] - dLon, p[1] - dLat]]]}}]};
+}
+// chú thích màu: máy bay dùng thang 0–900 km/h
+function setLegend(el, flight) {
+  if (!el) return; el.firstChild.nodeValue = flight ? 'Tốc độ bay (km/h)' : 'Tốc độ (km/h)';
+  const v = [0, 10, 20, 30, 45, 60]; el.querySelectorAll('.ticks span').forEach((s, i) => { s.textContent = (flight ? v[i] * 15 : v[i]) + (i === 5 ? '+' : ''); });
+}
 function speedRuns(coords, ss) {
   const feats = []; if (coords.length < 2) return {type: 'FeatureCollection', features: feats};
   const bk = i => Math.round(((ss[i] + ss[i + 1]) / 2) / 3);
@@ -138,7 +166,9 @@ let timeMarker, hoverMarker, tlEl, hoverEl, hoverOn = false;
 function buildReplay(ids) {
   const sel = trips.filter(x => ids.includes(x.id)).sort((a, b) => a.start - b.start);
   const coords = [], times = [], speeds = [];
-  sel.forEach(x => { coords.push(...x.coords); times.push(...x.times); speeds.push(...x.speeds); });
+  const alts = [];
+  sel.forEach(x => { coords.push(...x.coords); times.push(...x.times); speeds.push(...x.speeds); alts.push(...(x.alts || x.coords.map(() => 0))); });
+  const flight = sel.some(x => x.kind === 'flight');
   const n = coords.length, vt = new Float64Array(n);
   for (let i = 1; i < n; i++) { const dt = (times[i] - times[i - 1]) / 1000; vt[i] = vt[i - 1] + (dt > 120 ? 2 : Math.max(0, dt)); }
   const ss = speeds.map((_, i) => { let a = 0, c = 0; for (let k = Math.max(0, i - 3); k <= Math.min(n - 1, i + 3); k++) { a += speeds[k]; c++; } return a / c; });
@@ -149,8 +179,9 @@ function buildReplay(ids) {
   const clock = x => { const i = idx(x); if (i >= n - 1) return times[n - 1]; return times[i] + (times[i + 1] - times[i]) * frac(i, x); };
   const speed = x => { const i = idx(x); if (i >= n - 1) return speeds[n - 1] || 0; return speeds[i] + (speeds[i + 1] - speeds[i]) * frac(i, x); };
   const heading = x => { const a = pos(x), b = pos(Math.min(total, x + 10)); const dy = b[1] - a[1], dx = (b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180); if (Math.hypot(dx, dy) < 3e-5) return null; return (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360; };
-  const segs = speedRuns(coords, ss);
-  return {sel, coords, times, n, vt, total, idx, pos, clock, speed, heading, segs,
+  const cs = flight ? ss.map(v => v * 60 / 900) : ss;
+  const segs = speedRuns(coords, cs);
+  return {sel, coords, times, n, vt, total, idx, pos, clock, speed, heading, segs, flight, alts, cs, fz: flight ? 9.5 : 16.5,
     dist: sel.reduce((a, x) => a + x.dist, 0), max: Math.max(0, ...sel.map(x => x.max)), start: times[0], end: times[n - 1],
     moving: sel.reduce((a, x) => a + (x.end - x.start), 0)};
 }
@@ -173,7 +204,8 @@ function select(ids, title) {
     map.getSource('route').setData(R.segs);
     map.getSource('start').setData(pt(R.coords[0]));
     map.setBearing(0);
-    if (follow) map.jumpTo({center: R.coords[0], zoom: 16.5, padding: camPad()}); else fitAll();
+    setLegend($('legend'), R.flight);
+    if (follow) map.jumpTo({center: R.coords[0], zoom: R.fz, padding: camPad()}); else fitAll();
     apply3d(false); if (mode3d) map.jumpTo({pitch: 68});
   });
 }
@@ -213,6 +245,11 @@ function ensureMap() {
     map.addLayer({id: 'route', type: 'line', source: 'route', layout: L, paint: {'line-color': SPEED_COLOR, 'line-width': 5}});
     map.addLayer({id: 'route-hit', type: 'line', source: 'route', layout: L, paint: {'line-color': '#000', 'line-width': 26, 'line-opacity': 0}});
     map.addLayer({id: 'prog', type: 'line', source: 'prog', layout: L, paint: {'line-color': '#A3A8B0', 'line-width': 5.5, 'line-opacity': .92}});
+    map.addSource('flight3d', {type: 'geojson', data: fc([]), tolerance: 0});
+    map.addLayer({id: 'flight-curtain', type: 'fill-extrusion', source: 'flight3d', paint: {'fill-extrusion-color': '#FFFFFF', 'fill-extrusion-opacity': .22, 'fill-extrusion-base': 0, 'fill-extrusion-height': ['get', 'h']}});
+    map.addSource('plane3d', {type: 'geojson', data: fc([])});
+    map.addLayer({id: 'flight-ribbon', type: 'fill-extrusion', source: 'flight3d', paint: {'fill-extrusion-color': SPEED_COLOR, 'fill-extrusion-opacity': .95, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h']}});
+    map.addLayer({id: 'plane', type: 'fill-extrusion', source: 'plane3d', paint: {'fill-extrusion-color': '#E5383B', 'fill-extrusion-opacity': 1, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h']}});
     map.addLayer({id: 'start', type: 'circle', source: 'start', paint: {'circle-radius': 6, 'circle-color': '#1F2126', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3}});
     map.addLayer({id: 'dot-halo', type: 'circle', source: 'dot', paint: {'circle-radius': 16, 'circle-color': '#E5383B', 'circle-opacity': .25}});
     map.addLayer({id: 'dot', type: 'circle', source: 'dot', paint: {'circle-radius': 7.5, 'circle-color': '#E5383B', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3}});
@@ -248,12 +285,13 @@ function apply3d(animate) {
   const vis = mode3d ? 'visible' : 'none';
   ['hills', 'b3d'].forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', vis));
   try { map.setTerrain(mode3d ? {source: 'dem', exaggeration: 1.5} : null); } catch (e) {}
+  if (map.getSource('flight3d')) map.getSource('flight3d').setData(mode3d && R && R.flight ? flightRibbon(R.coords, R.alts, R.cs) : fc([]));
   try { if (mode3d) map.setSky({'sky-color': '#9CC9F5', 'horizon-color': '#E8F1F8', 'fog-color': '#F2F4F6', 'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .5}); } catch (e) {}
   if (animate) map.easeTo({pitch: mode3d ? 68 : 0, zoom: mode3d && follow ? Math.max(map.getZoom(), 16) : map.getZoom(), duration: 700});
 }
 function set3d(v) {
   mode3d = v; store3d(v);
-  if (v && follow) { rotate = true; toNorth = false; camB = map ? map.getBearing() : 0; if (map) zoomGoal = Math.max(map.getZoom(), 16); }
+  if (v && follow) { rotate = true; toNorth = false; camB = map ? map.getBearing() : 0; if (map) zoomGoal = Math.max(map.getZoom(), (R ? R.fz : 16.5) - .5); }
   paint3d(); paint(); apply3d(true);
 }
 
@@ -289,7 +327,8 @@ function wireMap() {
 
 function flyToCar() {
   if (!R) return; followLock = performance.now() + 650;
-  const z = map.getZoom() < 14 ? 16.5 : map.getZoom();
+  const fz = R ? R.fz : 16.5;
+  const z = (map.getZoom() < fz - 2.5 || map.getZoom() > fz + 4) ? fz : map.getZoom();
   map.easeTo({center: R.pos(t), zoom: z, padding: camPad(), duration: 600});
 }
 function setFollow(v) { follow = v; if (follow) flyToCar(); paint(); }
@@ -327,6 +366,9 @@ function loop(now) {
     }
     const ct = R.clock(t), el = ct - R.start;
     { const f = pt(p); f.properties.label = showElapsed ? dur(el) : hm(ct); map.getSource('dot').setData(f); }
+    if (R.flight) { const ai = R.idx(t), a0 = R.alts[ai] || 0, a1 = R.alts[Math.min(R.n - 1, ai + 1)] || 0, sp = R.vt[Math.min(R.n - 1, ai + 1)] - R.vt[ai];
+      const aa = a0 + (a1 - a0) * (sp > 0 ? Math.min(1, Math.max(0, (t - R.vt[ai]) / sp)) : 0);
+      map.getSource('plane3d').setData(mode3d ? planeBox(p, aa) : fc([])); }
     $('clock').textContent = showElapsed ? elapsedStr(el) : hms(ct);
     $('spd').textContent = Math.round(R.speed(t));
     const sc = $('scrub'); if (document.activeElement !== sc) sc.value = R.total ? t / R.total * 1000 : 0;

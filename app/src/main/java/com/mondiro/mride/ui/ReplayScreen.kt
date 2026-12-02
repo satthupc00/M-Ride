@@ -134,6 +134,13 @@ class ReplayData(val pts: List<TrackPoint>) {
         return out
     }
 
+    /** Độ cao tại thời điểm t (nội suy giữa 2 điểm). */
+    fun altAt(t: Double): Float {
+        val i = idx(t)
+        if (i >= pts.size - 1) return pts.last().alt
+        return pts[i].alt + (pts[i + 1].alt - pts[i].alt) * frac(i, t).toFloat()
+    }
+
     fun timeAt(i: Int): Double = vt[i.coerceIn(0, pts.size - 1)]
 
     fun progress(t: Double): List<GeoPoint> {
@@ -239,11 +246,15 @@ fun ReplayView(sel: ReplaySel, compact: Boolean, onBack: (() -> Unit)?, onDelete
 
     val tracks = remember(data) { if (data == null || data.geo.size < 2) emptyList() else listOf(data.geo) }
     val ready = data != null && data.pts.size >= 2
+    val isFlight = loaded?.first?.any { it.kind == "flight" } == true
 
     Box(Modifier.fillMaxSize()) {
         RideMap(
             Modifier.fillMaxSize(), tracks,
-            speeds = if (ready) listOf(data!!.speeds) else null,
+            speeds = if (ready) listOf(if (isFlight) data!!.speeds.map { it * FLIGHT_SCALE } else data!!.speeds) else null,
+            altitudes = if (ready && isFlight) data!!.pts.map { it.alt } else null,
+            followZoom = if (isFlight) 9.5 else 16.5,
+            planeAlt = if (ready && isFlight) data!!.altAt(t) else null,
             progress = if (ready) data!!.remaining(t) else null,
             progressGrey = true,
             dot = if (ready) data!!.pos(t) else null,
@@ -315,7 +326,7 @@ fun ReplayView(sel: ReplaySel, compact: Boolean, onBack: (() -> Unit)?, onDelete
         }
 
         if (ready) {
-            SpeedLegend(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 10.dp, top = 50.dp))
+            SpeedLegend(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 10.dp, top = 50.dp), flight = isFlight)
         }
 
         if (loaded != null && !ready) {

@@ -140,7 +140,7 @@ fun UpdateButton() {
 }
 
 @Composable
-fun RecPill(startTime: Long, now: Long) {
+fun RecPill(startTime: Long, now: Long, flight: Boolean = false) {
     val inf = rememberInfiniteTransition(label = "rec")
     val a by inf.animateFloat(1f, .35f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "ra")
     Row(
@@ -149,7 +149,7 @@ fun RecPill(startTime: Long, now: Long) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(9.dp).alpha(a).background(C.red, CircleShape))
-        Text("  Đang ghi", color = C.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (flight) "  Đang ghi chuyến bay" else "  Đang ghi", color = C.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         Text(" · ${Fmt.dur(now - startTime)}", color = C.muted, fontSize = 12.sp)
     }
 }
