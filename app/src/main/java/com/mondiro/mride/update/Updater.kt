@@ -54,24 +54,7 @@ object Updater {
         val ver = tag.removePrefix("v")
         if (!newer(ver, BuildConfig.VERSION_NAME)) return State.Latest
         val url = "https://github.com/$REPO/releases/download/$tag/M-Ride-v$ver.apk"
-        return State.Available(ver, url, notesFor(tag))
-    }
-
-    private fun notesFor(tag: String): String = try {
-        val txt = open("https://raw.githubusercontent.com/$REPO/$tag/app/src/main/assets/whatsnew.json")
-            .inputStream.bufferedReader().use { it.readText() }
-        val j = JSONObject(txt)
-        buildString {
-            for ((k, title) in listOf("new" to "Mới", "improved" to "Cải thiện", "fixed" to "Sửa lỗi")) {
-                val arr = j.optJSONArray(k) ?: continue
-                if (arr.length() == 0) continue
-                if (isNotEmpty()) append("\n")
-                append(title).append(":\n")
-                for (i in 0 until arr.length()) append("•  ").append(arr.getString(i)).append("\n")
-            }
-        }.trim()
-    } catch (_: Exception) {
-        ""
+        return State.Available(ver, url, "")
     }
 
     /** Cách dự phòng: GitHub API (giới hạn 60 lượt/giờ cho mỗi mạng). */
@@ -86,7 +69,7 @@ object Updater {
             val a = assets.getJSONObject(i)
             if (a.optString("name").endsWith(".apk")) { url = a.optString("browser_download_url"); break }
         }
-        return if (url.isNotEmpty() && newer(tag, BuildConfig.VERSION_NAME)) State.Available(tag, url, j.optString("body"))
+        return if (url.isNotEmpty() && newer(tag, BuildConfig.VERSION_NAME)) State.Available(tag, url, "")
         else State.Latest
     }
 

@@ -383,7 +383,7 @@ function wireUi() {
   $('northBtn').innerHTML = ICON.north; $('hideBtn').innerHTML = ICON.eyeOff; $('restoreBtn').innerHTML = ICON.eye;
   document.querySelectorAll('[data-close]').forEach(b => { if (b.classList.contains('ibtn')) b.innerHTML = ICON.close; b.onclick = () => b.closest('.modal').hidden = true; });
   document.querySelectorAll('.modal').forEach(m => m.addEventListener('mousedown', e => { if (e.target === m) m.hidden = true; }));
-  $('wnBtn').innerHTML = ICON.spark + "What's new"; $('chkBtn').innerHTML = ICON.refresh + 'Kiểm tra cập nhật';
+  $('chkBtn').innerHTML = ICON.refresh + 'Kiểm tra cập nhật';
   $('rates').innerHTML = RATES.map(r => `<button class="rate" data-r="${r}" title="Tốc độ phát ${r}× (${RATES.indexOf(r) + 1})">${r}×</button>`).join('');
   $('rates').onclick = e => { const b = e.target.closest('[data-r]'); if (b) { rate = +b.dataset.r; paint(); } };
   $('playBtn').onclick = () => { if (R && t >= R.total) t = 0; playing = !playing; paint(); };
@@ -402,7 +402,7 @@ function wireUi() {
   $('setBtn').onclick = openSettings;
   $('syncDot').onclick = () => toast($('syncDot').title);
   $('updBtn').onclick = () => checkUpdate(true);
-  $('wnBtn').onclick = openWhatsNew; $('chkBtn').onclick = () => checkUpdate(true);
+  $('chkBtn').onclick = () => checkUpdate(true);
   $('instBtn').onclick = () => { $('setModal').hidden = true; $('updModal').hidden = false; };
   $('updGo').onclick = installUpdate;
   $('unpairBtn').onclick = unpair;
@@ -424,11 +424,10 @@ function wireUi() {
   paint(); paint3d();
 }
 
-/* ---------- phiên bản, What's new, cập nhật ---------- */
-let version = '1.0.0', wn = null, upd = null;
+/* ---------- phiên bản, cập nhật ---------- */
+let version = '1.0.0', upd = null;
 async function loadMeta() {
   try { version = API ? await API.version() : version; } catch (e) {}
-  try { wn = API ? await API.whatsnew() : await (await fetch('whatsnew.json')).json(); } catch (e) {}
   $('verText').textContent = 'v' + version;
 }
 function openSettings() {
@@ -438,25 +437,13 @@ function openSettings() {
   $('pairInfo').textContent = store.get('mr-owner') || DEMO ? 'Đã kết nối với điện thoại' : 'Chưa kết nối điện thoại';
   $('setModal').hidden = false;
 }
-function openWhatsNew() {
-  const b = $('wnBody');
-  if (!wn) { b.textContent = 'Không đọc được nội dung cập nhật.'; }
-  else {
-    const d = (wn.date || '').split('-'); const date = d.length === 3 ? `${d[2]}/${d[1]}/${d[0]}` : wn.date;
-    const sec = (title, arr) => arr && arr.length ? `<h4>${title}</h4><ul>${arr.map(x => `<li></li>`).join('')}</ul>` : '';
-    b.className = 'wn'; b.innerHTML = `<div class="muted">v${wn.version} · ${date}</div>` + sec('Mới', wn.new) + sec('Cải thiện', wn.improved) + sec('Sửa lỗi', wn.fixed)
-      + (upd ? `<p style="color:#2EB872;font-weight:700">Có bản mới v${upd.version}</p>` : '');
-    const items = [...(wn.new || []), ...(wn.improved || []), ...(wn.fixed || [])]; b.querySelectorAll('li').forEach((li, i) => li.textContent = items[i]);
-  }
-  $('wnModal').hidden = false;
-}
 async function checkUpdate(manual) {
   const btn = $('updBtn'); btn.className = 'ibtn upd checking'; btn.title = 'Kiểm tra cập nhật · Đang kiểm tra…';
   let r = {status: 'latest'};
   try { if (API) r = await API.checkUpdate(); } catch (e) { r = {status: 'error'}; }
   if (r.status === 'available') {
     upd = r; btn.className = 'ibtn upd avail'; btn.title = `Kiểm tra cập nhật · Có bản mới v${r.version}`; $('latestBadge').hidden = true;
-    $('updTitle').textContent = `Có bản mới v${r.version}`; $('updNotes').textContent = (r.notes || '').replace(/#+\s*/g, '');
+    $('updTitle').textContent = `Có bản mới v${r.version}`; 
     $('updModal').hidden = false;
   } else if (r.status === 'latest') {
     upd = null; btn.className = 'ibtn upd latest-ok'; btn.title = 'Kiểm tra cập nhật · Đã là bản mới nhất'; $('latestBadge').hidden = false;
@@ -548,7 +535,6 @@ async function unpair() {
     if (QS.has('pair')) startPairing(); else if (QS.has('select')) select([trips[0].id], trips[0].name);
     return;
   }
-  checkUpdate(false);
   if (typeof firebase === 'undefined') { setSync('error', 'Lỗi đồng bộ'); return; }
   initCloud().catch(() => setSync('error', 'Lỗi đồng bộ'));
 })();

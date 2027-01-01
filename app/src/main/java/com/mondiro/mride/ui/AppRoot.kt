@@ -54,8 +54,6 @@ fun AppRoot() {
     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
     var replay by remember { mutableStateOf<ReplaySel?>(null) }
 
-    LaunchedEffect(Unit) { Updater.check(showIfNew = true) }
-
     BoxWithConstraints(Modifier.fillMaxSize().background(C.chrome)) {
         val wide = maxWidth >= 600.dp
         BackHandler(enabled = replay != null || tab != Tab.Today) {

@@ -112,7 +112,6 @@ fun SettingsScreen(wide: Boolean) {
     val email by Sync.email.collectAsState()
     val syncSt by Sync.status.collectAsState()
     val upd by Updater.state.collectAsState()
-    var showNew by remember { mutableStateOf(false) }
     var showPair by remember { mutableStateOf(false) }
     var pcTick by remember { mutableIntStateOf(0) }
     val pcCount by produceState(0, email, pcTick) { value = Sync.computerCount() }
@@ -219,7 +218,6 @@ fun SettingsScreen(wide: Boolean) {
                         Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        GhostButton("What's new", R.drawable.ic_sparkles, height = 36) { showNew = true }
                         if (upd is Updater.State.Available || upd is Updater.State.Downloading) {
                             RedButton("Cập nhật", R.drawable.ic_refresh, Modifier.heightIn(max = 36.dp)) {
                                 Updater.showDialog.value = true
@@ -241,7 +239,6 @@ fun SettingsScreen(wide: Boolean) {
             }
         }
     }
-    if (showNew) WhatsNewDialog { showNew = false }
     if (showPair) PairDialog(onDone = { showPair = false; pcTick++ })
 }
 

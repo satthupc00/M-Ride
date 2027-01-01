@@ -40,10 +40,10 @@ jobs:
           name: M-Ride-PC-${{ steps.v.outputs.version }}
           path: desktop/dist/*.exe
 
-      - name: Ghi chú phát hành từ whatsnew.json
+      - name: Ghi chú phát hành từ release-notes.json
         run: |
           node -e "
-          const w=require('./renderer/whatsnew.json');const out=[];
+          const w=require('./release-notes.json');const out=[];
           for (const [k,t] of [['new','Mới'],['improved','Cải thiện'],['fixed','Sửa lỗi']]) if ((w[k]||[]).length){out.push('### '+t);w[k].forEach(x=>out.push('- '+x));out.push('');}
           require('fs').writeFileSync('notes.md',out.join('\n'));"
 

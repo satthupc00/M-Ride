@@ -51,11 +51,11 @@ jobs:
           name: M-Ride-v${{ steps.v.outputs.version }}
           path: app/build/outputs/apk/release/*.apk
 
-      - name: Ghi chú phát hành từ whatsnew.json
+      - name: Ghi chú phát hành từ release-notes.json
         run: |
           python3 - <<'PY'
           import json
-          w = json.load(open('app/src/main/assets/whatsnew.json', encoding='utf-8'))
+          w = json.load(open('release-notes.json', encoding='utf-8'))
           out = []
           for key, title in (('new', 'Mới'), ('improved', 'Cải thiện'), ('fixed', 'Sửa lỗi')):
               if w.get(key):

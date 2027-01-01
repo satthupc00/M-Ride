@@ -48,9 +48,6 @@ function newer(a, b) {
 }
 
 ipcMain.handle('app:version', () => app.getVersion());
-ipcMain.handle('app:whatsnew', () => {
-  try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'renderer', 'whatsnew.json'), 'utf8')); } catch (e) { return null; }
-});
 
 ipcMain.handle('upd:check', async () => {
   try {

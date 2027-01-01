@@ -22,56 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mondiro.mride.update.Updater
-import com.mondiro.mride.update.WhatsNew
 import kotlinx.coroutines.launch
-
-@Composable
-private fun Section(title: String, items: List<String>) {
-    if (items.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = C.red)
-        items.forEach { Text("•  $it", fontSize = 13.sp, color = C.text) }
-    }
-}
-
-@Composable
-fun WhatsNewDialog(onClose: () -> Unit) {
-    val ctx = LocalContext.current
-    val wn = remember { WhatsNew.load(ctx) }
-    val upd by Updater.state.collectAsState()
-    AlertDialog(
-        onDismissRequest = onClose,
-        containerColor = C.panel,
-        title = { Text("What's new", color = C.text, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (wn != null) {
-                    val d = wn.date.split("-").let { if (it.size == 3) "${it[2]}/${it[1]}/${it[0]}" else wn.date }
-                    Text("v${wn.version} · $d", color = C.muted, fontSize = 12.5.sp)
-                    Section("Mới", wn.new)
-                    Section("Cải thiện", wn.improved)
-                    Section("Sửa lỗi", wn.fixed)
-                }
-                val u = upd
-                if (u is Updater.State.Available) {
-                    Text("Có bản mới v${u.version}", color = C.latest, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-            }
-        },
-        confirmButton = {
-            val u = upd
-            if (u is Updater.State.Available) {
-                TextButton(onClick = { onClose(); Updater.showDialog.value = true }) {
-                    Text("Cập nhật", color = C.red, fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-        dismissButton = { TextButton(onClick = onClose) { Text("Đóng", color = C.text) } },
-    )
-}
 
 @Composable
 fun UpdateDialog() {
